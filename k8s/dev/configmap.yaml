@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: streambox-config
+  namespace: dev
+data:
+  NODE_ENV: "development"
+  PORT: "3000"
+  DB_HOST: "postgres-service"
+  DB_PORT: "5432"
+  DB_NAME: "streambox"
+  DB_USER: "streambox"
+  CORS_ORIGIN: "http://streambox.dev.local"

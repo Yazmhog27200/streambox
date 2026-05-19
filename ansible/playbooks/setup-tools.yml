@@ -1,0 +1,93 @@
+---
+- name: Install DevSecOps tools (Docker, Kind, kubectl, Helm, Terraform)
+  hosts: localhost
+  become: false
+  vars:
+    kind_version: "v0.22.0"
+    kubectl_version: "v1.29.0"
+    helm_version: "v3.14.0"
+    terraform_version: "1.7.0"
+    trivy_version: "0.49.1"
+
+  tasks:
+    - name: Check OS
+      ansible.builtin.debug:
+        msg: "Running on {{ ansible_system }} {{ ansible_architecture }}"
+
+    # ── Docker ──────────────────────────────────────────────────────────────────
+    - name: Check Docker
+      ansible.builtin.command: docker version
+      register: docker_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: Docker not found warning
+      ansible.builtin.debug:
+        msg: "Docker not found — please install Docker Desktop manually on Windows/Mac"
+      when: docker_check.rc != 0
+
+    # ── Kind ────────────────────────────────────────────────────────────────────
+    - name: Check Kind
+      ansible.builtin.command: kind version
+      register: kind_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: Download Kind (Linux)
+      ansible.builtin.get_url:
+        url: "https://kind.sigs.k8s.io/dl/{{ kind_version }}/kind-linux-amd64"
+        dest: /usr/local/bin/kind
+        mode: "0755"
+      when: kind_check.rc != 0 and ansible_system == "Linux"
+      become: true
+
+    # ── kubectl ─────────────────────────────────────────────────────────────────
+    - name: Check kubectl
+      ansible.builtin.command: kubectl version --client
+      register: kubectl_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: Download kubectl (Linux)
+      ansible.builtin.get_url:
+        url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/amd64/kubectl"
+        dest: /usr/local/bin/kubectl
+        mode: "0755"
+      when: kubectl_check.rc != 0 and ansible_system == "Linux"
+      become: true
+
+    # ── Helm ────────────────────────────────────────────────────────────────────
+    - name: Check Helm
+      ansible.builtin.command: helm version
+      register: helm_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: Install Helm (Linux)
+      ansible.builtin.shell: |
+        curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      when: helm_check.rc != 0 and ansible_system == "Linux"
+      become: true
+
+    # ── Trivy ───────────────────────────────────────────────────────────────────
+    - name: Check Trivy
+      ansible.builtin.command: trivy --version
+      register: trivy_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: Download Trivy (Linux)
+      ansible.builtin.shell: |
+        curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+      when: trivy_check.rc != 0 and ansible_system == "Linux"
+      become: true
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: |
+          Tools status:
+          - Docker: {{ 'OK' if docker_check.rc == 0 else 'MISSING' }}
+          - Kind:   {{ 'OK' if kind_check.rc == 0 else 'INSTALLED' if ansible_system == 'Linux' else 'INSTALL MANUALLY' }}
+          - kubectl: {{ 'OK' if kubectl_check.rc == 0 else 'INSTALLED' if ansible_system == 'Linux' else 'INSTALL MANUALLY' }}
+          - Helm:   {{ 'OK' if helm_check.rc == 0 else 'INSTALLED' if ansible_system == 'Linux' else 'INSTALL MANUALLY' }}
+          - Trivy:  {{ 'OK' if trivy_check.rc == 0 else 'INSTALLED' if ansible_system == 'Linux' else 'INSTALL MANUALLY' }}

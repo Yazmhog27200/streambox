@@ -1,0 +1,128 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: streambox-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: streambox
+      POSTGRES_USER: streambox
+      POSTGRES_PASSWORD: streambox
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U streambox"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - streambox-net
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: streambox-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: streambox
+      DB_USER: streambox
+      DB_PASSWORD: streambox
+      JWT_SECRET: ${JWT_SECRET:-super_secret_change_in_prod}
+      CORS_ORIGIN: http://localhost
+    ports:
+      - "3000:3000"
+    networks:
+      - streambox-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: streambox-frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+    networks:
+      - streambox-net
+
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: streambox-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=15d'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    networks:
+      - streambox-net
+
+  grafana:
+    image: grafana/grafana:10.2.2
+    container_name: streambox-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_DOMAIN: localhost
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3001:3000"
+    networks:
+      - streambox-net
+
+  loki:
+    image: grafana/loki:2.9.3
+    container_name: streambox-loki
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    command: -config.file=/etc/loki/config.yml
+    ports:
+      - "3100:3100"
+    networks:
+      - streambox-net
+
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: streambox-alertmanager
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "9093:9093"
+    networks:
+      - streambox-net
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+
+networks:
+  streambox-net:
+    driver: bridge

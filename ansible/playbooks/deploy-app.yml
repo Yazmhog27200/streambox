@@ -1,0 +1,65 @@
+---
+- name: Deploy StreamBox to Kind cluster
+  hosts: localhost
+  become: false
+  vars:
+    namespace: "{{ target_env | default('dev') }}"
+    kubeconfig: "{{ lookup('env', 'KUBECONFIG') | default('~/.kube/config') }}"
+    github_user: "{{ lookup('env', 'GITHUB_USER') | default('GITHUB_USER') }}"
+
+  tasks:
+    - name: Apply namespaces
+      ansible.builtin.command: kubectl apply -f k8s/namespaces.yaml
+      changed_when: true
+
+    - name: Apply configmap
+      ansible.builtin.command: kubectl apply -f k8s/{{ namespace }}/configmap.yaml
+      changed_when: true
+
+    - name: Apply secrets (dev only — use sealed-secrets or vault in prod)
+      ansible.builtin.command: kubectl apply -f k8s/{{ namespace }}/secrets.yaml
+      changed_when: true
+      when: namespace == "dev"
+
+    - name: Apply PostgreSQL
+      ansible.builtin.command: kubectl apply -f k8s/{{ namespace }}/postgres-deployment.yaml
+      changed_when: true
+
+    - name: Wait for PostgreSQL ready
+      ansible.builtin.command: >
+        kubectl rollout status deployment/postgres -n {{ namespace }} --timeout=120s
+      changed_when: false
+      when: namespace == "dev"
+
+    - name: Apply API deployment
+      ansible.builtin.shell: |
+        sed 's/GITHUB_USER/{{ github_user }}/g' k8s/{{ namespace }}/api-deployment.yaml | kubectl apply -f -
+      changed_when: true
+
+    - name: Apply Frontend deployment
+      ansible.builtin.shell: |
+        sed 's/GITHUB_USER/{{ github_user }}/g' k8s/{{ namespace }}/frontend-deployment.yaml | kubectl apply -f -
+      changed_when: true
+
+    - name: Apply Ingress
+      ansible.builtin.command: kubectl apply -f k8s/{{ namespace }}/ingress.yaml
+      changed_when: true
+
+    - name: Wait for API rollout
+      ansible.builtin.command: >
+        kubectl rollout status deployment/api -n {{ namespace }} --timeout=180s
+      changed_when: false
+
+    - name: Wait for Frontend rollout
+      ansible.builtin.command: >
+        kubectl rollout status deployment/frontend -n {{ namespace }} --timeout=180s
+      changed_when: false
+
+    - name: Get pod status
+      ansible.builtin.command: kubectl get pods -n {{ namespace }}
+      register: pod_status
+      changed_when: false
+
+    - name: Show pods
+      ansible.builtin.debug:
+        msg: "{{ pod_status.stdout }}"

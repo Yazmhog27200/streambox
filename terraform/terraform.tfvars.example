@@ -1,0 +1,4 @@
+cluster_name     = "streambox"
+k8s_version      = "kindest/node:v1.29.0"
+worker_nodes     = 2
+grafana_password = "admin"

@@ -1,0 +1,52 @@
+name: CD — Deploy to Dev
+
+on:
+  workflow_run:
+    workflows: ["CI — Lint, Test, Scan"]
+    types: [completed]
+    branches: [develop]
+
+jobs:
+  deploy-dev:
+    name: Deploy to Dev (local Kind)
+    runs-on: self-hosted     # Requires a self-hosted runner with Kind installed
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    environment: dev
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set image tag
+        id: tag
+        run: echo "tag=sha-$(echo ${{ github.sha }} | cut -c1-7)" >> $GITHUB_OUTPUT
+
+      - name: Update image in manifests
+        run: |
+          sed -i "s|streambox-api:latest|streambox-api:${{ steps.tag.outputs.tag }}|g" k8s/dev/api-deployment.yaml
+          sed -i "s|streambox-frontend:latest|streambox-frontend:${{ steps.tag.outputs.tag }}|g" k8s/dev/frontend-deployment.yaml
+          sed -i "s|GITHUB_USER|${{ github.repository_owner }}|g" k8s/dev/api-deployment.yaml k8s/dev/frontend-deployment.yaml
+
+      - name: Deploy to Dev namespace
+        run: |
+          kubectl apply -f k8s/namespaces.yaml
+          kubectl apply -f k8s/dev/configmap.yaml
+          kubectl apply -f k8s/dev/secrets.yaml
+          kubectl apply -f k8s/dev/postgres-deployment.yaml
+          kubectl rollout status deployment/postgres -n dev --timeout=120s
+          kubectl apply -f k8s/dev/api-deployment.yaml
+          kubectl apply -f k8s/dev/frontend-deployment.yaml
+          kubectl apply -f k8s/dev/ingress.yaml
+          kubectl rollout status deployment/api -n dev --timeout=180s
+          kubectl rollout status deployment/frontend -n dev --timeout=180s
+
+      - name: Smoke test
+        run: |
+          kubectl run smoke-test --image=curlimages/curl --restart=Never -n dev \
+            --command -- curl -sf http://api-service:3000/health
+          kubectl wait --for=condition=complete pod/smoke-test -n dev --timeout=30s
+          kubectl logs smoke-test -n dev
+          kubectl delete pod smoke-test -n dev
+
+      - name: Notify success
+        if: success()
+        run: echo "Deployed to Dev successfully at $(date)"

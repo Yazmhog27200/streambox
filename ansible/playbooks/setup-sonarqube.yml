@@ -1,0 +1,40 @@
+---
+# Run SonarQube in Docker locally (simulates a VM tierce)
+- name: Setup SonarQube via Docker
+  hosts: localhost
+  become: false
+
+  tasks:
+    - name: Create SonarQube volume
+      ansible.builtin.command: docker volume create sonarqube_data
+      ignore_errors: true
+      changed_when: true
+
+    - name: Start SonarQube container
+      ansible.builtin.command: >
+        docker run -d
+          --name sonarqube
+          -p 9000:9000
+          -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true
+          -v sonarqube_data:/opt/sonarqube/data
+          sonarqube:10-community
+      ignore_errors: true
+      changed_when: true
+
+    - name: Wait for SonarQube to be ready
+      ansible.builtin.uri:
+        url: http://localhost:9000/api/system/status
+        method: GET
+        status_code: 200
+      register: sonar_status
+      until: sonar_status.json.status == "UP"
+      retries: 30
+      delay: 10
+      ignore_errors: true
+
+    - name: SonarQube info
+      ansible.builtin.debug:
+        msg: |
+          SonarQube running at http://localhost:9000
+          Default credentials: admin / admin (change on first login)
+          Project key: streambox

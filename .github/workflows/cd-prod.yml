@@ -1,0 +1,54 @@
+name: CD — Deploy to Prod
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  deploy-prod:
+    name: Deploy to Prod (local Kind)
+    runs-on: self-hosted
+    environment:
+      name: prod
+      url: https://streambox.prod.local
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract version tag
+        id: tag
+        run: echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Update image tags
+        run: |
+          sed -i "s|streambox-api:latest|streambox-api:${{ steps.tag.outputs.tag }}|g" k8s/prod/api-deployment.yaml
+          sed -i "s|streambox-frontend:latest|streambox-frontend:${{ steps.tag.outputs.tag }}|g" k8s/prod/frontend-deployment.yaml
+          sed -i "s|GITHUB_USER|${{ github.repository_owner }}|g" k8s/prod/api-deployment.yaml k8s/prod/frontend-deployment.yaml
+
+      - name: Apply Prod namespace
+        run: kubectl apply -f k8s/namespaces.yaml
+
+      - name: Apply Cert-Manager issuer
+        run: kubectl apply -f k8s/cert-manager/selfsigned-issuer.yaml
+
+      - name: Deploy PostgreSQL (StatefulSet)
+        run: |
+          kubectl apply -f k8s/prod/postgres-statefulset.yaml
+          kubectl rollout status statefulset/postgres -n prod --timeout=180s
+
+      - name: Deploy API
+        run: |
+          kubectl apply -f k8s/prod/api-deployment.yaml
+          kubectl rollout status deployment/api -n prod --timeout=180s
+
+      - name: Deploy Frontend
+        run: |
+          kubectl apply -f k8s/prod/frontend-deployment.yaml
+          kubectl rollout status deployment/frontend -n prod --timeout=180s
+
+      - name: Verify HPA
+        run: kubectl get hpa -n prod
+
+      - name: Notify
+        run: echo "Production deployment ${{ steps.tag.outputs.tag }} completed at $(date)"
