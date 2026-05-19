@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: ghcr.io/GITHUB_USER/streambox-frontend:latest
+          image: ghcr.io/Yazmhog27200/streambox-frontend:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 80

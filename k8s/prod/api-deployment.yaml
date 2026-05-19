@@ -50,7 +50,7 @@ spec:
                 topologyKey: kubernetes.io/hostname
       containers:
         - name: api
-          image: ghcr.io/GITHUB_USER/streambox-api:latest
+          image: ghcr.io/Yazmhog27200/streambox-api:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
