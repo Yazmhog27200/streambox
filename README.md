@@ -1,7 +1,7 @@
 # StreamBox — Projet DevSecOps fil rouge
 
 **Cours** : DevOps, Cloud & Infrastructure  
-**Étudiant** : Yazmhog27200  
+**Étudiant** : MENDY Hyppolite -- BEMBA Jovany 
 **Dépôt** : https://github.com/Yazmhog27200/streambox  
 
 ---
